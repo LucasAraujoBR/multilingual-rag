@@ -6,8 +6,18 @@ store, embedding model, or LLM.
 
 ## Architecture
 
-See [`docs/architecture.html`](docs/architecture.html) for a visual diagram of
-the layers, the ports/adapters map, and the ingest/query request flows.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-diagram-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/architecture-diagram-light.svg">
+  <img alt="Layer diagram: Interfaces depends on Application and Infrastructure, both of which depend on the Domain core. Infrastructure implements Domain's ports." src="docs/architecture-diagram-light.svg">
+</picture>
+
+Code is organized into four layers under `src/rag_multilingual/`. **Domain**
+sits at the center and depends on nothing. **Application** and
+**Infrastructure** both depend on domain — application orchestrates the
+ports, infrastructure implements them. **Interfaces** is the composition
+root: it wires a concrete infrastructure adapter into an application use
+case through FastAPI's dependency injection, at request time.
 
 ```
 src/rag_multilingual/
@@ -37,6 +47,27 @@ or Ollama directly — they depend on the abstract ports in `domain/ports`,
 and `infrastructure` provides the concrete implementations. This means you
 can swap Postgres/pgvector for another vector store, or Ollama for a hosted
 provider, by adding a new adapter — no changes to `domain` or `application`.
+
+### Ports & adapters
+
+| Port (domain)        | Adapter (infrastructure)                                    | Backs onto                                  |
+|-----------------------|--------------------------------------------------------------|----------------------------------------------|
+| `EmbeddingProvider`   | `OllamaEmbeddingProvider` — `embed()` / `embed_batch()`       | Ollama · `bge-m3` (1024-dim, multilingual)    |
+| `LLMProvider`         | `OllamaLLMProvider` — `generate()`                            | Ollama · `llama3.1`                           |
+| `VectorStore`         | `PgVectorStore` — `add_chunks()` / `similarity_search()` / `delete_by_document_id()` | PostgreSQL + pgvector, HNSW cosine index |
+| `DocumentRepository`  | `PostgresDocumentRepository` — `save()` / `get()` / `delete()` | PostgreSQL, `documents` table                 |
+
+### Request flows
+
+**Ingesting a document**
+`POST /documents` → `IngestDocumentUseCase` → `TextChunker.split()` → `EmbeddingProvider` (bge-m3, batched) → `VectorStore` + `DocumentRepository` (pgvector · Postgres) → `201 Created`
+
+**Answering a question**
+`POST /query` → `QueryRAGUseCase` → `EmbeddingProvider.embed()` (question → vector) → `VectorStore.similarity_search()` (cosine, top_k) → `LLMProvider.generate()` (llama3.1, context prompt) → `Answer` (text + cited sources)
+
+For the full interactive version of all of the above — with legend, hover
+states, and theming — open [`docs/architecture.html`](docs/architecture.html)
+in a browser.
 
 ## Stack
 
