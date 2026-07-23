@@ -6,6 +6,9 @@ store, embedding model, or LLM.
 
 ## Architecture
 
+See [`docs/architecture.html`](docs/architecture.html) for a visual diagram of
+the layers, the ports/adapters map, and the ingest/query request flows.
+
 ```
 src/rag_multilingual/
 ├── domain/            # Entities, value objects, and ports (interfaces).

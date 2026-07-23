@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rag-multilingual — Architecture</title>
+<meta name="description" content="Clean-architecture layer diagram, ports/adapters map, and ingest/query flow for the multilingual RAG service.">
+<style>
+  :root {
+    --bg: #f2f4f5;
+    --surface: #ffffff;
+    --surface-2: #eaeef0;
+    --line: #d7dde0;
+    --ink: #12181d;
+    --ink-soft: #55636b;
+    --ink-faint: #8b969c;
+    --accent: #0f7d70;
+    --accent-ink: #063f38;
+    --accent-soft: #e4f2ef;
+    --accent-2: #b6631f;
+    --accent-2-soft: #f7ead9;
+    --shadow: 0 1px 2px rgba(18, 24, 29, 0.04), 0 8px 24px rgba(18, 24, 29, 0.05);
+    --radius: 10px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161b;
+      --surface: #1a2027;
+      --surface-2: #212830;
+      --line: #2c343c;
+      --ink: #e8edf0;
+      --ink-soft: #9aa7ae;
+      --ink-faint: #6b7880;
+      --accent: #52d9c4;
+      --accent-ink: #bdf3e8;
+      --accent-soft: #1a3733;
+      --accent-2: #e2985a;
+      --accent-2-soft: #382a1b;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 8px 24px rgba(0, 0, 0, 0.3);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12161b;
+    --surface: #1a2027;
+    --surface-2: #212830;
+    --line: #2c343c;
+    --ink: #e8edf0;
+    --ink-soft: #9aa7ae;
+    --ink-faint: #6b7880;
+    --accent: #52d9c4;
+    --accent-ink: #bdf3e8;
+    --accent-soft: #1a3733;
+    --accent-2: #e2985a;
+    --accent-2-soft: #382a1b;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 8px 24px rgba(0, 0, 0, 0.3);
+  }
+  :root[data-theme="light"] {
+    --bg: #f2f4f5;
+    --surface: #ffffff;
+    --surface-2: #eaeef0;
+    --line: #d7dde0;
+    --ink: #12181d;
+    --ink-soft: #55636b;
+    --ink-faint: #8b969c;
+    --accent: #0f7d70;
+    --accent-ink: #063f38;
+    --accent-soft: #e4f2ef;
+    --accent-2: #b6631f;
+    --accent-2-soft: #f7ead9;
+    --shadow: 0 1px 2px rgba(18, 24, 29, 0.04), 0 8px 24px rgba(18, 24, 29, 0.05);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .mono {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+
+  a { color: var(--accent); }
+  a:focus-visible, button:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .page {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 0 28px 96px;
+  }
+
+  /* ---------- Header ---------- */
+  .hero {
+    padding: 72px 0 40px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .eyebrow {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0;
+  }
+  h1 {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-weight: 600;
+    font-size: clamp(28px, 4vw, 40px);
+    letter-spacing: -0.01em;
+    margin: 0;
+    text-wrap: balance;
+  }
+  .tagline {
+    max-width: 62ch;
+    font-size: 18px;
+    color: var(--ink-soft);
+    margin: 0;
+    text-wrap: balance;
+  }
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .badge {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    color: var(--ink-soft);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 5px 12px;
+  }
+
+  /* ---------- Section shell ---------- */
+  section.block {
+    padding: 52px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  section.block:last-of-type { border-bottom: none; }
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 24px;
+    margin-bottom: 22px;
+    flex-wrap: wrap;
+  }
+  .section-label {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-size: 13px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin: 0;
+  }
+  h2 {
+    font-size: 22px;
+    font-weight: 650;
+    margin: 2px 0 0;
+  }
+  .prose {
+    max-width: 68ch;
+    color: var(--ink-soft);
+    font-size: 16px;
+  }
+  .prose strong { color: var(--ink); font-weight: 600; }
+  .prose code {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    background: var(--surface-2);
+    border-radius: 4px;
+    padding: 0.1em 0.4em;
+    font-size: 0.9em;
+    color: var(--ink);
+  }
+
+  /* ---------- Diagram ---------- */
+  .diagram-panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 8px;
+  }
+  .diagram-scroll {
+    overflow-x: auto;
+  }
+  .diagram-scroll svg {
+    display: block;
+    min-width: 760px;
+    width: 100%;
+    height: auto;
+  }
+  .legend {
+    display: flex;
+    gap: 22px;
+    flex-wrap: wrap;
+    padding: 14px 18px 18px;
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+  .legend-item { display: flex; align-items: center; gap: 8px; }
+  .legend-line { width: 26px; height: 0; border-top: 2px solid var(--ink-faint); }
+  .legend-line.dashed { border-top-style: dashed; }
+  .legend-swatch { width: 12px; height: 12px; border-radius: 3px; }
+
+  /* ---------- Ports table ---------- */
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  table { border-collapse: collapse; width: 100%; min-width: 640px; }
+  th, td {
+    text-align: left;
+    padding: 13px 18px;
+    border-bottom: 1px solid var(--line);
+    font-size: 14.5px;
+    vertical-align: top;
+  }
+  thead th {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    background: var(--surface-2);
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  td.port {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    color: var(--accent-ink);
+    background: var(--accent-soft);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  td .adapter {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  td .detail { color: var(--ink-soft); display: block; margin-top: 2px; }
+
+  /* ---------- Flow pipeline ---------- */
+  .flow-wrap { overflow-x: auto; }
+  .flow {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    padding: 6px 2px 18px;
+    min-width: max-content;
+  }
+  .step {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 14px 16px;
+    width: 202px;
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .step .k {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-size: 12px;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .step .v {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .step .d { font-size: 12.5px; color: var(--ink-soft); }
+  .step.accent { border-color: var(--accent); background: var(--accent-soft); }
+  .step.accent .v { color: var(--accent-ink); }
+  .arrow {
+    flex: 0 0 auto;
+    width: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-faint);
+    font-size: 16px;
+  }
+
+  footer {
+    padding-top: 44px;
+    color: var(--ink-faint);
+    font-size: 13.5px;
+  }
+  footer a { color: var(--ink-soft); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .badge, a { transition: color 0.15s ease, border-color 0.15s ease; }
+  }
+</style>
+</head>
+<body>
+
+<div class="page">
+
+  <header class="hero">
+    <p class="eyebrow">System Architecture</p>
+    <h1>rag-multilingual</h1>
+    <p class="tagline">
+      A retrieval-augmented generation service for multilingual question answering,
+      structured so the retrieval-and-generation logic never has to know that
+      Postgres or Ollama exist.
+    </p>
+    <div class="badges">
+      <span class="badge">Python 3.11+</span>
+      <span class="badge">FastAPI</span>
+      <span class="badge">PostgreSQL + pgvector</span>
+      <span class="badge">Ollama · bge-m3</span>
+      <span class="badge">Ollama · llama3.1</span>
+      <span class="badge">SQLAlchemy 2.0</span>
+      <span class="badge">Alembic</span>
+    </div>
+  </header>
+
+  <section class="block">
+    <div class="section-head">
+      <div>
+        <p class="section-label">01 — Dependency rule</p>
+        <h2>Four layers, one direction</h2>
+      </div>
+    </div>
+    <p class="prose">
+      Code is organized into four layers under <code>src/rag_multilingual/</code>.
+      <strong>Domain</strong> sits at the center and depends on nothing.
+      <strong>Application</strong> and <strong>Infrastructure</strong> both depend on
+      domain — application orchestrates the ports, infrastructure implements them.
+      <strong>Interfaces</strong> is the composition root: it wires a concrete
+      infrastructure adapter into an application use case through FastAPI's
+      dependency injection, at request time. Swapping <code>pgvector</code> for
+      another vector store, or Ollama for a hosted model, means writing a new
+      adapter in <code>infrastructure/</code> — the domain and application code
+      don't change.
+    </p>
+  </section>
+
+  <section class="block">
+    <div class="section-head">
+      <div>
+        <p class="section-label">02 — Layer diagram</p>
+        <h2>Where each module lives</h2>
+      </div>
+    </div>
+    <div class="diagram-panel">
+      <div class="diagram-scroll">
+        <svg viewBox="0 0 1160 780" role="img" aria-labelledby="diagram-title diagram-desc">
+          <title id="diagram-title">Clean architecture layer diagram</title>
+          <desc id="diagram-desc">
+            Interfaces at the top depends on Application and Infrastructure below it.
+            Application depends on Domain. Infrastructure implements Domain's ports.
+            Domain sits at the core with no outgoing dependencies.
+          </desc>
+          <defs>
+            <marker id="arrow-solid" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="var(--ink-faint)"></path>
+            </marker>
+            <marker id="arrow-dashed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 Z" fill="var(--accent-2)"></path>
+            </marker>
+          </defs>
+
+          <!-- connectors (drawn first, under boxes) -->
+          <g fill="none" stroke="var(--ink-faint)" stroke-width="1.6">
+            <path d="M 435 210 C 435 260, 330 280, 305 330" marker-end="url(#arrow-solid)"></path>
+            <path d="M 725 210 C 725 260, 830 280, 855 330" marker-end="url(#arrow-solid)"></path>
+            <path d="M 300 510 C 300 535, 340 540, 365 560" marker-end="url(#arrow-solid)"></path>
+          </g>
+          <g fill="none" stroke="var(--accent-2)" stroke-width="1.6" stroke-dasharray="5 4">
+            <path d="M 860 510 C 860 535, 815 540, 790 560" marker-end="url(#arrow-dashed)"></path>
+          </g>
+
+          <g class="mono" font-size="11.5" fill="var(--ink-faint)">
+            <text x="345" y="270">invokes</text>
+            <text x="760" y="270">wires via DI</text>
+            <text x="215" y="540">depends on</text>
+          </g>
+          <g class="mono" font-size="11.5" fill="var(--accent-2)">
+            <text x="905" y="540">implements</text>
+          </g>
+
+          <!-- INTERFACES -->
+          <g>
+            <rect x="290" y="60" width="580" height="150" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.4"></rect>
+            <rect x="290" y="60" width="580" height="4" rx="2" fill="var(--ink)"></rect>
+            <text x="316" y="94" class="mono" font-size="14.5" font-weight="700" fill="var(--ink)">INTERFACES</text>
+            <text x="316" y="111" class="mono" font-size="11.5" fill="var(--ink-faint)">composition root</text>
+            <line x1="316" y1="122" x2="844" y2="122" stroke="var(--line)"></line>
+            <text x="316" y="144" class="mono" font-size="12.5" fill="var(--ink-soft)">FastAPI app  —  interfaces/api/app.py</text>
+            <text x="316" y="164" class="mono" font-size="12.5" fill="var(--ink-soft)">routers: POST /api/v1/documents, POST /api/v1/query</text>
+            <text x="316" y="184" class="mono" font-size="12.5" fill="var(--ink-soft)">DI wiring  —  interfaces/api/dependencies.py</text>
+          </g>
+
+          <!-- APPLICATION -->
+          <g>
+            <rect x="90" y="330" width="430" height="180" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.4"></rect>
+            <rect x="90" y="330" width="430" height="4" rx="2" fill="var(--accent)"></rect>
+            <text x="114" y="364" class="mono" font-size="14.5" font-weight="700" fill="var(--ink)">APPLICATION</text>
+            <text x="114" y="381" class="mono" font-size="11.5" fill="var(--ink-faint)">use cases — depend only on domain ports</text>
+            <line x1="114" y1="392" x2="496" y2="392" stroke="var(--line)"></line>
+            <text x="114" y="414" class="mono" font-size="12.5" fill="var(--ink-soft)">IngestDocumentUseCase</text>
+            <text x="114" y="434" class="mono" font-size="12.5" fill="var(--ink-soft)">QueryRAGUseCase</text>
+            <text x="114" y="454" class="mono" font-size="12.5" fill="var(--ink-soft)">TextChunker (service)</text>
+            <text x="114" y="480" class="mono" font-size="11.5" fill="var(--ink-faint)">application/use_cases/, application/services/</text>
+          </g>
+
+          <!-- INFRASTRUCTURE -->
+          <g>
+            <rect x="640" y="330" width="430" height="180" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="1.4"></rect>
+            <rect x="640" y="330" width="430" height="4" rx="2" fill="var(--accent-2)"></rect>
+            <text x="664" y="364" class="mono" font-size="14.5" font-weight="700" fill="var(--ink)">INFRASTRUCTURE</text>
+            <text x="664" y="381" class="mono" font-size="11.5" fill="var(--ink-faint)">adapters — implement domain ports</text>
+            <line x1="664" y1="392" x2="1046" y2="392" stroke="var(--line)"></line>
+            <text x="664" y="412" class="mono" font-size="12.5" fill="var(--ink-soft)">PgVectorStore, PostgresDocumentRepository</text>
+            <text x="664" y="430" class="mono" font-size="12.5" fill="var(--ink-soft)">OllamaEmbeddingProvider  →  bge-m3</text>
+            <text x="664" y="448" class="mono" font-size="12.5" fill="var(--ink-soft)">OllamaLLMProvider  →  llama3.1</text>
+            <text x="664" y="480" class="mono" font-size="11.5" fill="var(--ink-faint)">infrastructure/persistence/, infrastructure/providers/</text>
+          </g>
+
+          <!-- DOMAIN (core) -->
+          <g>
+            <rect x="140" y="560" width="880" height="180" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.6"></rect>
+            <text x="170" y="596" class="mono" font-size="15" font-weight="700" fill="var(--accent-ink)">DOMAIN — the core</text>
+            <text x="170" y="613" class="mono" font-size="11.5" fill="var(--accent-ink)" opacity="0.75">zero external dependencies</text>
+            <line x1="170" y1="626" x2="990" y2="626" stroke="var(--accent)" opacity="0.35"></line>
+
+            <text x="170" y="652" class="mono" font-size="11.5" fill="var(--accent-ink)" opacity="0.75">ENTITIES</text>
+            <text x="170" y="672" class="mono" font-size="12.5" fill="var(--accent-ink)">Document</text>
+            <text x="170" y="691" class="mono" font-size="12.5" fill="var(--accent-ink)">Chunk</text>
+            <text x="170" y="710" class="mono" font-size="12.5" fill="var(--accent-ink)">Answer, RetrievedChunk</text>
+
+            <text x="450" y="652" class="mono" font-size="11.5" fill="var(--accent-ink)" opacity="0.75">VALUE OBJECTS</text>
+            <text x="450" y="672" class="mono" font-size="12.5" fill="var(--accent-ink)">Language</text>
+
+            <text x="730" y="652" class="mono" font-size="11.5" fill="var(--accent-ink)" opacity="0.75">PORTS</text>
+            <text x="730" y="672" class="mono" font-size="12.5" fill="var(--accent-ink)">EmbeddingProvider</text>
+            <text x="730" y="691" class="mono" font-size="12.5" fill="var(--accent-ink)">LLMProvider</text>
+            <text x="730" y="710" class="mono" font-size="12.5" fill="var(--accent-ink)">VectorStore</text>
+            <text x="730" y="729" class="mono" font-size="12.5" fill="var(--accent-ink)">DocumentRepository</text>
+          </g>
+        </svg>
+      </div>
+      <div class="legend">
+        <span class="legend-item"><span class="legend-line"></span> depends on / invokes</span>
+        <span class="legend-item"><span class="legend-line dashed" style="border-top-color: var(--accent-2)"></span> implements (port → adapter)</span>
+        <span class="legend-item"><span class="legend-swatch" style="background: var(--accent)"></span> domain core</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="section-head">
+      <div>
+        <p class="section-label">03 — Ports &amp; adapters</p>
+        <h2>What implements what</h2>
+      </div>
+    </div>
+    <p class="prose" style="margin-bottom: 22px;">
+      Every external dependency the domain needs is declared as an abstract port
+      in <code>domain/ports/</code>. Today each has exactly one adapter — swapping
+      the vector store or model provider means adding a second adapter and
+      changing one line in <code>interfaces/api/dependencies.py</code>.
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Port (domain)</th><th>Adapter (infrastructure)</th><th>Backs onto</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="port">EmbeddingProvider</td>
+            <td><span class="adapter">OllamaEmbeddingProvider</span><span class="detail">embed() / embed_batch()</span></td>
+            <td>Ollama · <span class="mono">bge-m3</span> (1024-dim, multilingual)</td>
+          </tr>
+          <tr>
+            <td class="port">LLMProvider</td>
+            <td><span class="adapter">OllamaLLMProvider</span><span class="detail">generate()</span></td>
+            <td>Ollama · <span class="mono">llama3.1</span></td>
+          </tr>
+          <tr>
+            <td class="port">VectorStore</td>
+            <td><span class="adapter">PgVectorStore</span><span class="detail">add_chunks() / similarity_search() / delete_by_document_id()</span></td>
+            <td>PostgreSQL + pgvector, HNSW cosine index</td>
+          </tr>
+          <tr>
+            <td class="port">DocumentRepository</td>
+            <td><span class="adapter">PostgresDocumentRepository</span><span class="detail">save() / get() / delete()</span></td>
+            <td>PostgreSQL, <span class="mono">documents</span> table</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="section-head">
+      <div>
+        <p class="section-label">04 — Runtime flow</p>
+        <h2>Ingesting a document</h2>
+      </div>
+    </div>
+    <div class="flow-wrap">
+      <div class="flow">
+        <div class="step"><span class="k">client</span><span class="v">POST /documents</span><span class="d">title, content, language</span></div>
+        <div class="arrow">→</div>
+        <div class="step accent"><span class="k">use case</span><span class="v">IngestDocumentUseCase</span><span class="d">application layer</span></div>
+        <div class="arrow">→</div>
+        <div class="step"><span class="k">service</span><span class="v">TextChunker.split()</span><span class="d">overlapping char chunks</span></div>
+        <div class="arrow">→</div>
+        <div class="step"><span class="k">port</span><span class="v">EmbeddingProvider</span><span class="d">bge-m3, batched</span></div>
+        <div class="arrow">→</div>
+        <div class="step"><span class="k">ports</span><span class="v">VectorStore + DocumentRepository</span><span class="d">pgvector · Postgres</span></div>
+        <div class="arrow">→</div>
+        <div class="step"><span class="k">response</span><span class="v">201 Created</span><span class="d">document id</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="section-head">
+      <div>
+        <p class="section-label">04 — Runtime flow</p>
+        <h2>Answering a question</h2>
+      </div>
+    </div>
+    <div class="flow-wrap">
+      <div class="flow">
+        <div class="step"><span class="k">client</span><span class="v">POST /query</span><span class="d">question, top_k</span></div>
+        <div class="arrow">→</div>
+        <div class="step accent"><span class="k">use case</span><span class="v">QueryRAGUseCase</span><span class="d">application layer</span></div>
+        <div class="arrow">→</div>
+        <div class="step"><span class="k">port</span><span class="v">EmbeddingProvider.embed()</span><span class="d">question → vector</span></div>
+        <div class="arrow">→</div>
+        <div class="step"><span class="k">port</span><span class="v">VectorStore.similarity_search()</span><span class="d">cosine, top_k chunks</span></div>
+        <div class="arrow">→</div>
+        <div class="step"><span class="k">port</span><span class="v">LLMProvider.generate()</span><span class="d">llama3.1, context prompt</span></div>
+        <div class="arrow">→</div>
+        <div class="step"><span class="k">response</span><span class="v">Answer</span><span class="d">text + cited sources</span></div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    Source: <span class="mono">src/rag_multilingual/</span> · full setup and extension notes in <span class="mono">README.md</span>.
+  </footer>
+
+</div>
+</body>
+</html>
